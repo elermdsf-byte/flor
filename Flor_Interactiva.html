@@ -1,0 +1,288 @@
+<!--
+Proyecto: Flor Interactiva (HTML + Canvas)
+Archivo: Flor_Interactiva.html
+Descripción: Dibuja una flor con pétalos, gradientes y efectos animados.
+Instrucciones rápidas:
+ - Abrir en Visual Studio o Visual Studio Code: simplemente abra este archivo y presione "Open in Browser" o abra index.html en su navegador.
+ - Ejecutar en GitHub Pages: crear un repositorio, subir este archivo (puede renombrarlo a index.html), luego activar GitHub Pages en la rama principal (main). El archivo index.html se mostrará como página.
+
+Si quieres, puedo generar también un README.md y los comandos git para subir al repositorio.
+-->
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Flor Interactiva</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --panel: rgba(255,255,255,0.06);
+      --accent: #ff6b6b;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg), #071025);color:#fff}
+    .wrap{display:flex;gap:20px;align-items:flex-start;padding:20px}
+    canvas{border-radius:16px;box-shadow:0 6px 30px rgba(0,0,0,0.6);background:linear-gradient(135deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));}
+    .panel{width:320px;padding:16px;border-radius:12px;background:var(--panel);backdrop-filter: blur(6px);}
+    h1{font-size:18px;margin:0 0 8px}
+    label{display:block;font-size:13px;margin:10px 0 6px}
+    input[type=range]{width:100%}
+    .btn{display:inline-block;padding:8px 12px;border-radius:10px;background:linear-gradient(90deg,#6be7ff,#9b6bff);color:#02121a;text-decoration:none;font-weight:600;margin-top:10px}
+    footer{position:fixed;left:20px;bottom:18px;font-size:13px;color:rgba(255,255,255,0.6)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="canvas" width="900" height="620"></canvas>
+
+    <div class="panel">
+      <h1>Flor Interactiva</h1>
+      <p style="margin:0 0 10px;color:rgba(255,255,255,0.8)">Ajusta los controles para ver cambios en tiempo real. Perfecto para ejecutar en Visual Studio o GitHub Pages.</p>
+
+      <label>Velocidad de animación: <span id="speedVal">1.0</span>x</label>
+      <input id="speed" type="range" min="0" max="3" step="0.05" value="1">
+
+      <label>Número de pétalos: <span id="petalsVal">12</span></label>
+      <input id="petals" type="range" min="4" max="30" step="1" value="12">
+
+      <label>Tamaño del centro: <span id="coreVal">60</span> px</label>
+      <input id="core" type="range" min="20" max="120" step="1" value="60">
+
+      <label>Brillo (saturación): <span id="satVal">70</span>%</label>
+      <input id="sat" type="range" min="10" max="100" step="1" value="70">
+
+      <div style="margin-top:12px">
+        <a id="randomize" class="btn" href="#">Aleatorizar</a>
+        <a id="freeze" class="btn" href="#" style="margin-left:8px">Pausar</a>
+      </div>
+
+      <p style="font-size:12px;margin-top:12px;color:rgba(255,255,255,0.6)"><strong>Tip:</strong> Para publicar en GitHub Pages renombra el archivo a <code>index.html</code>, súbelo a un repositorio y activa Pages desde la configuración.</p>
+    </div>
+  </div>
+
+  <footer>Creado con ❤️ — Visual Studio / GitHub Pages</footer>
+
+  <script>
+    // Flor Interactiva - Canvas
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let W = canvas.width; let H = canvas.height;
+
+    // Controls
+    const speedEl = document.getElementById('speed');
+    const petalsEl = document.getElementById('petals');
+    const coreEl = document.getElementById('core');
+    const satEl = document.getElementById('sat');
+    const randomBtn = document.getElementById('randomize');
+    const freezeBtn = document.getElementById('freeze');
+
+    const speedVal = document.getElementById('speedVal');
+    const petalsVal = document.getElementById('petalsVal');
+    const coreVal = document.getElementById('coreVal');
+    const satVal = document.getElementById('satVal');
+
+    // State
+    let t = 0; // time
+    let running = true;
+
+    const state = {
+      petals: parseInt(petalsEl.value,10),
+      core: parseInt(coreEl.value,10),
+      speed: parseFloat(speedEl.value),
+      sat: parseInt(satEl.value,10),
+      hueBase: 320,
+      petalShape: 0.9 // curvature
+    }
+
+    // Resize canvas responsively but keep aspect ratio
+    function fitCanvas(){
+      const maxW = Math.min(window.innerWidth - 380, 1000);
+      const maxH = Math.min(window.innerHeight - 80, 720);
+      canvas.width = Math.max(600, maxW);
+      canvas.height = Math.max(420, maxH);
+      W = canvas.width; H = canvas.height;
+    }
+    window.addEventListener('resize', fitCanvas);
+    fitCanvas();
+
+    // Draw a single petal at angle 'ang' with scale and color
+    function drawPetal(cx, cy, ang, len, width, hue, sat, light, wobble){
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+
+      // Petal path (bezier-like)
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.bezierCurveTo(width*0.1, -len*0.35, width*0.9, -len*0.6, 0, -len);
+      ctx.bezierCurveTo(-width*0.9, -len*0.6, -width*0.1, -len*0.35, 0, 0);
+      ctx.closePath();
+
+      // Gradient for petal
+      const g = ctx.createLinearGradient(0, -len, 0, 0);
+      g.addColorStop(0, `hsl(${hue}, ${sat}%, ${Math.min(70, light+10)}%)`);
+      g.addColorStop(0.5, `hsl(${(hue+30)%360}, ${Math.max(40, sat-10)}%, ${Math.max(35, light-10)}%)`);
+      g.addColorStop(1, `hsla(${(hue+50)%360}, ${Math.max(30, sat-20)}%, ${Math.max(20, light-25)}%, 0.9)`);
+
+      ctx.fillStyle = g;
+      ctx.shadowColor = `hsla(${hue}, ${sat}%, ${Math.max(20, light-20)}%, 0.9)`;
+      ctx.shadowBlur = 18;
+      ctx.fill();
+
+      // Vein
+      ctx.beginPath();
+      ctx.moveTo(0, -len*0.05);
+      ctx.quadraticCurveTo(width*0.25, -len*0.35 + wobble, 0, -len*0.7);
+      ctx.strokeStyle = `hsla(${(hue+10)%360}, ${Math.max(20, sat-30)}%, ${Math.max(15, light-30)}%, 0.6)`;
+      ctx.lineWidth = Math.max(1, width*0.08);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // Draw core (center)
+    function drawCore(cx, cy, r, hue){
+      const g = ctx.createRadialGradient(cx, cy, r*0.1, cx, cy, r);
+      g.addColorStop(0, `hsl(${hue}, 90%, 70%)`);
+      g.addColorStop(0.5, `hsl(${(hue+40)%360}, 80%, 50%)`);
+      g.addColorStop(1, `hsl(${(hue+80)%360}, 70%, 30%)`);
+      ctx.beginPath();
+      ctx.fillStyle = g;
+      ctx.shadowColor = `hsla(${hue}, 60%, 30%, 0.9)`;
+      ctx.shadowBlur = 30;
+      ctx.arc(cx, cy, r, 0, Math.PI*2);
+      ctx.fill();
+
+      // center texture dots
+      const dots = Math.round(r*0.3);
+      for(let i=0;i<dots;i++){
+        const a = Math.random()*Math.PI*2;
+        const rr = r*0.4 + Math.random()*r*0.5;
+        ctx.beginPath();
+        ctx.fillStyle = `hsla(${(hue+Math.random()*80)%360}, 60%, ${30+Math.random()*30}%, 0.9)`;
+        ctx.arc(cx + Math.cos(a)*rr*0.2, cy + Math.sin(a)*rr*0.2, Math.random()*r*0.06, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+
+    // Main draw
+    function draw(){
+      ctx.clearRect(0,0,W,H);
+
+      // Background subtle gradient
+      const bg = ctx.createLinearGradient(0,0,0,H);
+      bg.addColorStop(0, '#071025');
+      bg.addColorStop(1, '#081223');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0,0,W,H);
+
+      const cx = W/2; const cy = H/2 + 30;
+      const petals = state.petals;
+      const baseHue = state.hueBase;
+      const coreSize = state.core;
+
+      // draw rotating aura
+      ctx.save();
+      ctx.translate(cx,cy);
+      const auraR = Math.max(W,H)*0.6;
+      const g = ctx.createRadialGradient(0,0,auraR*0.1,0,0,auraR);
+      g.addColorStop(0, `hsla(${baseHue}, ${state.sat}%, 50%, 0.06)`);
+      g.addColorStop(1, `hsla(${(baseHue+120)%360}, ${state.sat-20}%, 20%, 0.02)`);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0,0,auraR,0,Math.PI*2); ctx.fill();
+      ctx.restore();
+
+      // Draw petals
+      for(let i=0;i<petals;i++){
+        const progress = i / petals;
+        const ang = progress * Math.PI*2 + t*0.2 * state.speed;
+        const len = Math.min(W,H) * (0.18 + 0.06*Math.sin(i + t*0.6));
+        const width = len * (0.45 + 0.18*Math.cos(i*1.3 + t));
+        const hue = (baseHue + progress*80 + Math.sin(t*0.8 + i)*12) % 360;
+        const sat = state.sat;
+        const light = 50 + 12*Math.sin(t*0.7 + i*0.2);
+        const wobble = Math.sin(t*1.5 + i*0.9) * 6;
+        drawPetal(cx, cy, ang, len, width, hue, sat, light, wobble);
+      }
+
+      // draw overlay petals (smaller, opposite rotation) for depth
+      for(let i=0;i<Math.floor(petals/2);i++){
+        const progress = i / (petals/2);
+        const ang = progress * Math.PI*2 - t*0.15*state.speed + 0.3;
+        const len = Math.min(W,H) * (0.11 + 0.04*Math.cos(i + t*0.4));
+        const width = len * 0.6;
+        const hue = (state.hueBase + 180 + progress*30 + Math.cos(t + i)) % 360;
+        drawPetal(cx, cy, ang, len, width, hue, Math.max(20, state.sat-20), 48, Math.cos(t+i)*3);
+      }
+
+      // core
+      drawCore(cx, cy, coreSize, (baseHue+10)%360);
+
+      // subtle particles floating
+      for(let i=0;i<8;i++){
+        ctx.beginPath();
+        const px = cx + Math.cos(t*0.2 + i) * (coreSize*1.8 + i*8);
+        const py = cy + Math.sin(t*0.24 + i*1.2) * (coreSize*0.7 + i*6);
+        ctx.fillStyle = `hsla(${(state.hueBase + i*40)%360}, ${state.sat}%, 60%, 0.06)`;
+        ctx.arc(px, py, 26 - i*2, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+
+    // Animation loop
+    function loop(ts){
+      if(running){
+        t += 0.016 * state.speed;
+        draw();
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    // Wire controls
+    function updateFromUI(){
+      state.speed = parseFloat(speedEl.value);
+      state.petals = parseInt(petalsEl.value,10);
+      state.core = parseInt(coreEl.value,10);
+      state.sat = parseInt(satEl.value,10);
+      speedVal.textContent = state.speed.toFixed(2);
+      petalsVal.textContent = state.petals;
+      coreVal.textContent = state.core;
+      satVal.textContent = state.sat;
+    }
+
+    speedEl.addEventListener('input', updateFromUI);
+    petalsEl.addEventListener('input', updateFromUI);
+    coreEl.addEventListener('input', updateFromUI);
+    satEl.addEventListener('input', updateFromUI);
+
+    randomBtn.addEventListener('click', (e)=>{
+      e.preventDefault();
+      state.hueBase = Math.floor(Math.random()*360);
+      state.petalShape = 0.6 + Math.random()*0.8;
+      speedEl.value = (0.2 + Math.random()*2.5).toFixed(2);
+      petalsEl.value = Math.floor(6 + Math.random()*22);
+      coreEl.value = Math.floor(30 + Math.random()*90);
+      satEl.value = Math.floor(30 + Math.random()*70);
+      updateFromUI();
+    });
+
+    freezeBtn.addEventListener('click', (e)=>{
+      e.preventDefault();
+      running = !running;
+      freezeBtn.textContent = running ? 'Pausar' : 'Reanudar';
+    });
+
+    // Initial UI sync
+    updateFromUI();
+
+    // Optional: click canvas to randomize colors
+    canvas.addEventListener('click', ()=>{
+      state.hueBase = Math.floor(Math.random()*360);
+    });
+
+  </script>
+</body>
+</html>
